@@ -1,21 +1,44 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from routes.users import user_router
+from database.connection import Settings
 from routes.events import event_router
-from database.connection import conn
+from routes.users import user_router
 
-import uvicorn
+# Создаём экземпляр настроек
+settings = Settings()
 
-app = FastAPI()
 
-@app.on_event("startup")
-def on_startup():
-    conn()
+# Создаём менеджер контекста для жизненного цикла приложения
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Код, выполняющийся при запуске приложения
+    print("Starting up...")
+    await settings.initialize_database()
+    print("Database initialized successfully!")
     
-# Register routes
+    yield  # Здесь приложение работает
+    
+    # Код, выполняющийся при завершении работы приложения
+    print("Shutting down...")
 
-app.include_router(user_router, prefix="/user")
+
+# Передаём lifespan в FastAPI
+app = FastAPI(lifespan=lifespan)
+
+# Подключаем маршруты
 app.include_router(event_router, prefix="/event")
+app.include_router(user_router, prefix="/user")
 
+
+@app.get("/")
+async def root():
+    return {"message": "Welcome to the Event Planner API!"}
+
+
+@app.get("/health")
+async def health_check():
+    return {"status": "healthy"}
 
 if __name__ == "__main__":
+    import uvicorn
     uvicorn.run("main:app", host="127.0.0.1", port=8080, reload=True)

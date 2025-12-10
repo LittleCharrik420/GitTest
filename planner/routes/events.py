@@ -1,64 +1,31 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlmodel import select
-from database.connection import get_session
-from models.events import Event, EventUpdate
+from fastapi import APIRouter, HTTPException, status
+from beanie import PydanticObjectId
+from database.connection import Database
+from models.events import Event
 from typing import List
 
-event_router = APIRouter(tags=["Events"])
-events = []
+event_router = APIRouter()
+event_database = Database(Event)
 
 @event_router.get("/", response_model=List[Event])
-async def retrieve_all_events(session=Depends(get_session)) -> List[Event]:
-    statement = select(Event)
-    events = session.exec(statement).all()
-    return events
+async def get_all_events():
+    return await event_database.get_all()
 
-@event_router.get("/{id}", response_model=Event)
-async def retrieve_event(id: int, session=Depends(get_session)) -> Event:
-    event = session.get(Event, id)
-    if event:
-        return event
-    raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail="Event with supplied ID does not exist"
-    )
-
-@event_router.post("/new")
-async def create_event(new_event: Event, session=Depends(get_session)) -> dict:
-    session.add(new_event)
-    session.commit()
-    session.refresh(new_event)
+@event_router.post("/")
+async def create_event(event: Event):
+    await event_database.save(event)
     return {"message": "Event created successfully"}
 
-@event_router.delete("/delete/{id}")
-async def delete_event(id: int, session=Depends(get_session)) -> dict:
-    event = session.get(Event, id)
-    if event:
-        session.delete(event)
-        session.commit()
-        return {"message": "Event deleted successfully"}
-    raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail="Event with supplied ID does not exist"
-    )
+@event_router.put("/{id}")
+async def update_event(id: PydanticObjectId, event: Event):
+    updated = await event_database.update(id, event)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return updated
 
-@event_router.delete("/")
-async def delete_all_events() -> dict:
-    events.clear()
-    return {"message": "Events deleted successfully"}
-
-@event_router.put("/edit/{id}", response_model=Event)
-async def update_event(id: int, new_data: EventUpdate, session=Depends(get_session)) -> Event:
-    event = session.get(Event, id)
-    if event:
-        event_data = new_data.dict(exclude_unset=True)
-        for key, value in event_data.items():
-            setattr(event, key, value)
-        session.add(event)
-        session.commit()
-        session.refresh(event)
-        return event
-    raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail="Event with supplied ID does not exist"
-    )
+@event_router.delete("/{id}")
+async def delete_event(id: PydanticObjectId):
+    success = await event_database.delete(id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return {"message": "Event deleted successfully"}
